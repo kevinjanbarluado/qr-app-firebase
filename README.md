@@ -56,7 +56,9 @@ npm run demo
 
 Create two projects from this repository, each with its own domain and the settings from `.env`. On the admin project, also set `SITE=admin`. Add the member domain under **Authentication > Settings > Authorized domains**.
 
-A build stops if a setting is missing, so an incomplete setup never replaces a working site. Only `main` is deployed.
+A build stops if a setting is missing, so an incomplete setup never replaces a working site.
+
+Automatic deployments are off. To deploy `main` on every push, set `deploymentEnabled` in [vercel.json](vercel.json) to `{ "**": false, "main": true }`.
 
 ## Good to know
 
