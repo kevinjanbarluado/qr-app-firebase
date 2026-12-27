@@ -1,154 +1,82 @@
 # QR App
 
-A React + Firebase web app for member identification. Members sign in with Google, complete a profile, and get a personal QR code. Admins scan that code to look up the member in Firestore.
+Membership cards with QR codes, built with React and Firebase. Members carry a card on their phone. Admins scan it, look people up, and see how the membership is growing across the Philippines.
 
-The display name in the header and browser tab comes from `VITE_APP_NAME`.
+![Demo: a member creates a card, an admin scans it, then browses members and analytics](docs/demo.gif)
 
-## How it works
+The people in the demo are made up.
 
-```mermaid
-flowchart LR
-  subgraph Member
-    A[Google sign-in] --> B[Complete profile]
-    B --> C[Show QR code]
-  end
-  subgraph Admin
-    D[Email sign-in] --> E[Scan QR]
-    E --> F[View member details]
-  end
-  C -.->|QR encodes Firebase UID| E
-```
+- **Member site:** sign in with Google, fill in a short profile, get a card. Each of the 18 regions has its own woven pattern, after [banig](https://en.wikipedia.org/wiki/Banig) mats.
+- **Admin site:** scan cards, search members, and see sign-ups, scans, regions, ages and genders.
+- **Regional admins:** see only the members and scans in their own region.
 
-### Member flow
+## Try it
 
-```mermaid
-flowchart TD
-  A[Open login] --> B[Sign in with Google]
-  B --> C{Profile complete?}
-  C -->|No| D[Complete profile]
-  D --> E[Save to Firestore]
-  E --> F[Open dashboard]
-  C -->|Yes| F
-  F --> G[Generate or show QR]
-```
-
-### Admin scan
-
-```mermaid
-sequenceDiagram
-  participant Admin
-  participant Scanner
-  participant Firestore
-  participant MemberPage
-
-  Admin->>Scanner: Sign in with email
-  Admin->>Scanner: Point camera at QR
-  Scanner->>Scanner: Read UID from QR
-  Scanner->>Firestore: Get profile by UID
-  Firestore-->>Scanner: Return profile
-  Scanner->>MemberPage: Show member card
-```
-
-### Architecture
-
-```mermaid
-flowchart TB
-  subgraph Browser
-    UI[Vite + React]
-  end
-  subgraph Firebase
-    Auth[Authentication]
-    Store[(Firestore)]
-  end
-  UI -->|Google popup| Auth
-  UI -->|Admin email/password| Auth
-  UI -->|profiles by UID| Store
-```
-
-Profiles live in the collection named by `VITE_USERS_COLLECTION`, one document per Firebase UID. QR images are generated in the browser and cached in `localStorage`.
-
-## Routes
-
-| Path | Who | Screen |
-| --- | --- | --- |
-| `/` or `/login` | Member | Google sign-in |
-| `/profile` | Member | One-time profile setup |
-| `/dashboard` | Member | QR code |
-| `/admin-login` | Admin | Email and password |
-| `/admin` | Admin | Camera QR scanner |
-| `/user-details` | Admin | Scanned member |
-
-## Setup
-
-1. Copy the env template and fill in Firebase values from **Project settings → General → Your apps**:
-
-   ```bash
-   cp .env.sample .env
-   ```
-
-2. Enable **Google** sign-in in Firebase **Authentication → Sign-in method**. Create an admin user (email/password) for `/admin-login`.
-
-3. Create a Firestore database and allow authenticated users to read/write their own profile. Full steps and example rules: [FIREBASE_SETUP.md](./FIREBASE_SETUP.md).
-
-4. Install and run:
-
-   ```bash
-   npm install
-   npm run dev
-   ```
-
-   The app listens on port `5173`.
+You need Node 22.12 or later and Java 25 or later. You don't need a Firebase account: this runs on local emulators with sample members.
 
 ```bash
-npm run lint     # ESLint
-npm run test     # unit tests
-npm run build    # production build
-npm run preview  # serve the build locally
+npm install
+npm run demo
 ```
 
-## Environment variables
+| Site | Address | Sign in with |
+| --- | --- | --- |
+| Member | http://localhost:5173 | Any made-up Google account |
+| Admin, all regions | http://localhost:5174 | `main@example.com`, `demo-password` |
+| Admin, Davao only | http://localhost:5174 | `davao@example.com`, `demo-password` |
 
-Copy from `.env.sample`. Restart the Vite server after any change.
+## Security
 
-| Variable | Purpose |
-| --- | --- |
-| `VITE_APP_NAME` | Brand name in the header and tab |
-| `VITE_FIREBASE_API_KEY` | Firebase web API key (`AIza…`, no `your-` prefix) |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Usually `your-project-id.firebaseapp.com` |
-| `VITE_FIREBASE_PROJECT_ID` | Project ID only, not the storage URL |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Storage bucket |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Sender ID |
-| `VITE_FIREBASE_APP_ID` | Web app ID |
-| `VITE_USERS_COLLECTION` | Firestore collection for profiles |
+- **Two separate sites.** Members and admins use different domains, and the member site contains no admin code.
+- **The database decides who sees what.** [firestore.rules](firestore.rules) checks every read and write, so changing the page in a browser gains nothing. The [tests](tests/rules.test.ts) cover each role.
+- **Admins are added by hand** in the Firebase console. Nobody can become an admin through the app.
+- **QR codes hold only a member ID,** never a name or email. A code identifies a member but doesn't prove who is holding it, so check the photo or name too.
+- **Strict browser rules** in [vercel.json](vercel.json) limit which scripts can run and which services the sites can contact.
 
-Do not commit `.env`. Admin access is currently the email list in `src/config/adminConfig.ts`.
+## Set up your own
 
-## Access from another hostname
+1. Create a Firebase project. In **Authentication**, turn on **Google** (members) and **Email/Password** (admins). Then create a **Firestore** database.
+2. Copy `.env.example` to `.env` and fill it in from **Project settings > Your apps**.
+3. Publish the database rules and index:
 
-Vite only allows listed hosts. `vite.config.ts` already includes `kyboat-server` and `*.ts.net`. Add any other hostname there, then restart Vite.
+   ```bash
+   npx firebase-tools deploy --only firestore --project your-project-id
+   ```
 
-For Google sign-in, also add that **hostname** (no `https://`, no port) under Firebase **Authentication → Settings → Authorized domains**. Example: `kyboat-server.tailxxxx.ts.net`.
+4. Add an admin. Create the user under **Authentication**, then add a Firestore document at `admins/{their user UID}`:
 
-If the Google popup still fails, add the full origin (including `https://` and `:5173`) as an **Authorized JavaScript origin** on the Firebase OAuth web client in Google Cloud Console.
+   | Field | Main admin | Regional admin |
+   | --- | --- | --- |
+   | `role` | `main` | `regional` |
+   | `region` | leave out | a code from [regions.ts](src/shared/regions.ts), such as `davao` |
 
-## Project layout
+5. Run `npm run dev` for the member site and `npm run dev:admin` for the admin site.
+
+### Deploy to Vercel
+
+Create two projects from this repository, each with its own domain and the settings from `.env`. On the admin project, also set `SITE=admin`. Add the member domain under **Authentication > Settings > Authorized domains**.
+
+A build stops if a setting is missing, so an incomplete setup never replaces a working site.
+
+Automatic deployments are off. To deploy `main` on every push, set `deploymentEnabled` in [vercel.json](vercel.json) to `{ "**": false, "main": true }`.
+
+## Good to know
+
+- Opening the admin site reads every member the admin can see, plus up to 12 months of scans. Firestore bills per read, so this suits memberships in the thousands, not the hundreds of thousands.
+- If your profiles aren't in a collection called `members`, set `VITE_USERS_COLLECTION` and change the name in `firestore.rules`.
+
+## Development
+
+```bash
+npm run lint
+npm test             # logic
+npm run test:rules   # database rules, needs Java
+npm run build        # member site
+npm run build:admin  # admin site
+```
 
 ```
-src/
-  components/   Screens: login, profile, dashboard, scanner, member details
-  config/       Firebase, app name, Firestore collection, admin emails
-  contexts/     Auth state
-  services/     Profile and QR helpers
-  utils/        Pure helpers for QR payloads and Firestore field mapping
+src/member   member site
+src/admin    admin site
+src/shared   used by both
 ```
-
-## Troubleshooting
-
-| Error | What to check |
-| --- | --- |
-| `auth/api-key-not-valid` | API key in `.env` must start with `AIza`, not `your-AIza`. Restart Vite. |
-| `auth/unauthorized-domain` | Add the hostname you are using to Firebase authorized domains. |
-| Host is not allowed | Add it to `server.allowedHosts` in `vite.config.ts`. |
-| Missing or insufficient permissions | Firestore rules must allow the signed-in user to write their profile document. |
-
-More Firebase detail is in [FIREBASE_SETUP.md](./FIREBASE_SETUP.md).
