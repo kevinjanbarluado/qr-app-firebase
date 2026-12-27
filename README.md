@@ -80,3 +80,7 @@ src/member   member site
 src/admin    admin site
 src/shared   used by both
 ```
+
+## License
+
+[MIT](LICENSE)
