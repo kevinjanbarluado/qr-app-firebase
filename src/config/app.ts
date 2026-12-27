@@ -1,2 +1,0 @@
-export const APP_NAME =
-    (import.meta.env.VITE_APP_NAME as string | undefined)?.trim() || 'Perlas ng Silangan';

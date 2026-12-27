@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Admins are listed in admins/{uid}. That list can only be edited in the Firebase console.
+    function admin() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isMainAdmin() {
+      return admin().role == 'main';
+    }
+
+    function isAdminFor(region) {
+      return admin().role == 'regional' && admin().region is string && admin().region == region;
+    }
+
+    function isRegion(value) {
+      return value in [
+        'ilocos', 'cordillera', 'cagayan-valley', 'central-luzon', 'metro-manila', 'calabarzon',
+        'mimaropa', 'bicol', 'western-visayas', 'negros-island', 'central-visayas', 'eastern-visayas',
+        'zamboanga-peninsula', 'northern-mindanao', 'davao', 'soccsksargen', 'caraga', 'bangsamoro'
+      ];
+    }
+
+    function isText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    match /admins/{uid} {
+      allow get: if request.auth.uid == uid;
+    }
+
+    // If VITE_USERS_COLLECTION is not "members", change the name here to match.
+    match /members/{uid} {
+      function isOwner() {
+        return request.auth.uid == uid;
+      }
+
+      function isValidProfile() {
+        let profile = request.resource.data;
+        return request.auth.token.email_verified == true
+          && profile.email == request.auth.token.email
+          && isText(profile.first_name, 80)
+          && (profile.middle_name == null || isText(profile.middle_name, 80))
+          && isText(profile.last_name, 80)
+          && isText(profile.phone_number, 30)
+          && isText(profile.address, 300)
+          && profile.dob.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && (profile.photo == null
+            || (profile.photo.size() <= 500 && profile.photo.matches('^https://[a-z0-9-]+[.]googleusercontent[.]com/.*$')))
+          && (profile.gender == null || profile.gender in ['woman', 'man', 'other'])
+          && isRegion(profile.region)
+          && profile.updatedAt == request.time;
+      }
+
+      function profileFields() {
+        return [
+          'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'address',
+          'dob', 'photo', 'gender', 'region', 'updatedAt'
+        ];
+      }
+
+      allow get: if isOwner() || isMainAdmin() || isAdminFor(resource.data.region);
+      allow list: if isMainAdmin() || isAdminFor(resource.data.region);
+      allow create: if isOwner()
+        && isValidProfile()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(profileFields().concat(['createdAt']));
+      allow update: if isOwner()
+        && isValidProfile()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
+    }
+
+    // A record of each scan. Entries can be added but never changed.
+    match /scans/{scan} {
+      allow read: if isMainAdmin() || isAdminFor(resource.data.region);
+      allow create: if request.resource.data.keys().hasOnly(['memberId', 'region', 'scannedAt', 'scannedBy'])
+        && isText(request.resource.data.memberId, 128)
+        && request.resource.data.scannedBy == request.auth.uid
+        && request.resource.data.scannedAt == request.time
+        && (request.resource.data.region == null || isRegion(request.resource.data.region))
+        && (isMainAdmin() || isAdminFor(request.resource.data.region));
+    }
+  }
+}
